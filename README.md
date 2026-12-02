@@ -8,7 +8,7 @@
 - 灯笼对号（25 分）用幸运号匹配格内号码。
 - 潮汐寻宝（50 分）累加潮池内宝物的积分。
 
-桌面用鼠标拖刮，手机用手指。也可以用「刮开一格」逐格揭开。余额、在手票和未刮完的涂层保存在当前浏览器里。
+点一张纸票，票会从票架滑到手边，右下角一直能看到余额。用鼠标或手指带动硬币刮开银膜，也可以用「刮开一格」逐格揭开。兑奖单会留在刮过的票旁边，可以直接再拿一张同款。店内音效可随时关掉。余额、在手票和刮痕保存在当前浏览器里。
 
 ## 本地运行
 
@@ -34,19 +34,44 @@ node --test
 - `modes/lottery/game.js` 管理购票、中奖规则和存档数据。
 - `modes/lottery/scratch.js` 处理 Canvas 涂层和鼠标、触摸输入。
 - `modes/lottery/app.js` 把游戏规则、存档和柜台界面接在一起。
+- `modes/lottery/sound.js` 合成纸票、刮膜和兑奖的音效。
 
 ## 素材和许可
 
-柜台插画由 OpenAI ImageGen 为本项目生成，网页使用 `modes/lottery/assets/corner-shop.webp`。彩票票面由 CSS 绘制。项目使用 [MIT 许可证](LICENSE)。
+蓝围裙店员和三张票的印刷图案由 OpenAI 内置 ImageGen 为本项目生成，分别保存在 `modes/lottery/assets/clerk-blue-apron.webp` 和 `modes/lottery/assets/ticket-print.webp`。柜台、票面排版和边框使用 CSS，音效由 Web Audio 合成。项目使用 [MIT 许可证](LICENSE)。
 
 <details>
-<summary>柜台插画生成提示词</summary>
+<summary>蓝围裙店员和票纹生成提示词</summary>
+
+```text
+Use case: stylized-concept. Asset type: transparent, original half-body game sprite for a comfortable neighborhood scratch-ticket kiosk interface. Design a new cheerful young-adult Chinese woman clerk, around 28 to 32 years old, with a neat dark espresso chin-length bob swept behind one ear and a small uneven side fringe. She has bright softly curved open eyes, natural eyebrows, a small relaxed smile, no glasses, and an expressive friendly face. Make her visually appealing through a pleasing silhouette and lively eyes. Outfit: a rolled-sleeve warm cream cotton shirt and muted peacock-blue work apron with an ochre stitch detail. She is leaning comfortably forward, with her forearms resting lightly on an invisible counter at the bottom of the image, facing the viewer with a subtle three-quarter turn towards screen right. A crisp, elegant, flat 2D hand-inked neighborhood comic sprite, clean expressive outlines, delicate limited-color print hatching in the fabric only, restrained warm skin tones, refined crisp cel shading, reads strongly at small size. Wide upper-body composition with both elbows and all hair in frame, canvas aspect ratio approximately square. Fully transparent backdrop. No desk, floor, text, lettering, jewelry-heavy costume, logos, animal ears, pasted photo, realism, celebrity likeness, copied character, or interface.
+```
+
+```text
+Use case: stylized-concept. Asset type: three original high-contrast planar graphic print patterns for imaginary scratch-ticket paper, in a 3-column contact sheet.
+Exactly three equal vertical graphic panels abut one another edge-to-edge, each taking one third of a wide landscape canvas: left emerald and jade green with an original angular crane-like bird made of cut paper, lucky starbursts and a pale mint rosette; middle bright vermilion red and warm golden orange with two simple round line-drawn Chinese paper lanterns, dots and short radiating beams; right saturated sapphire and navy with a scallop shell and a small warm gold anchor, bubbles and wavy lines. The icons and detail are dense celebratory ink printing, slightly imperfect registration and halftone accents, flat comic vector-style fills. Fill the entire sheet edge to edge with printed marks, solid color and two-tone motifs, clearly delineate the three edges at exactly one-third and two-thirds of the canvas. Large center motifs read at thumbnail size. This is straight-on decorative artwork. Do not render separate physical objects, text, numbers, words, calligraphy, logos, currency, QR codes, scratch-reveal areas, borders, or casts of light. Original color blocks and icon silhouettes.
+```
+
+</details>
+
+<details>
+<summary>早期版本的柜台插画生成提示词</summary>
 
 ```text
 Use case: stylized-concept
 Asset type: wide background illustration for an original Chinese browser-game lottery counter.
 A little corner shop on a quiet Chinese residential lane at blue hour, seen from inside just behind a wooden counter. At right is a warm amber desk lamp with a green metal shade, a stack of plain paper slips and the condensation on a dark shop window. Behind it, tiled low-rise shopfronts, subtle wet pavement reflections and a bicycle silhouette. The left third is a simple dark pine-painted wall and an out-of-focus door frame so real site text can sit there. Cinematic analog film still with gently illustrated texture, tangible timber and painted metal, delicate mist, dark evergreen tones with amber light. Landscape panoramic framing for an approximately 4:1 hero crop, keep the lamp and window details in the middle horizontal band. Keep the lighting calm and grounded.
 No people, readable text, real store names, brand marks, lottery logos, watermarks, or UI elements. Original setting and composition.
+```
+
+</details>
+
+<details>
+<summary>早期版本的写实店主生成提示词</summary>
+
+```text
+Use case: stylized-concept. Asset type: a transparent 2D character sprite for an original browser game about a neighborhood scratch-ticket counter.
+One original middle-aged Chinese woman who runs a small residential corner shop, shown waist-up behind an invisible counter, three-quarter facing slightly towards screen left and looking gently towards the player. She has a neat black-and-silver short bob, narrow rectangular brass eyeglasses, a lightly wry smile, and wears a worn brick-red knit cardigan over an oatmeal blouse. Her forearms rest comfortably along the invisible counter line. Light her with a warm amber lamp from the upper right and a subtle cool twilight fill from the left. Expressive hand-painted realistic proportions, tactile brush grain, slightly simplified gaming NPC silhouette, walnut shadows, warm everyday atmosphere. Keep clean legible silhouette and room around her head and arms. Grounded expressions without cartoon exaggeration. Transparent backdrop with no floor, desk, shadow on the ground, lettering, logo, other people, recognizable character, or UI. Vertical aspect ratio, close crop.
 ```
 
 </details>

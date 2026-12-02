@@ -4,29 +4,39 @@ const { width, height, step } = SCRATCH;
 const columns = width / step;
 const radius = 14;
 const strokeSpacing = 7;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+function grain(x, y) {
+  return ((x * 53 + y * 19) ^ (x * y * 29)) & 63;
+}
 
 function paintFoil(context) {
   const foil = context.createLinearGradient(0, 0, width, height);
-  foil.addColorStop(0, '#b6bfaf');
-  foil.addColorStop(0.38, '#e0e3d7');
-  foil.addColorStop(0.59, '#bcc6b9');
-  foil.addColorStop(1, '#8c9e94');
+  foil.addColorStop(0, '#aaa89d');
+  foil.addColorStop(0.27, '#c4c1b6');
+  foil.addColorStop(0.49, '#e2dfd6');
+  foil.addColorStop(0.68, '#c0beb3');
+  foil.addColorStop(1, '#9e9e93');
   context.fillStyle = foil;
   context.fillRect(0, 0, width, height);
 
-  context.strokeStyle = 'rgba(247, 248, 230, .31)';
-  context.lineWidth = 1;
-  context.beginPath();
-  for (let stripe = -height; stripe < width; stripe += 7) {
-    context.moveTo(stripe, height);
-    context.lineTo(stripe + height, 0);
+  const pixels = context.getImageData(0, 0, width, height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const offset = (y * width + x) * 4;
+      const shade = (grain(x, y) - 32) / 3 + Number((x + y) % 7 === 0) * 9;
+      pixels.data[offset] += shade;
+      pixels.data[offset + 1] += shade;
+      pixels.data[offset + 2] += shade;
+    }
   }
-  context.stroke();
-  context.fillStyle = '#40564d';
-  context.font = '600 14px "Microsoft YaHei", sans-serif';
+  context.putImageData(pixels, 0, 0);
+  context.fillStyle = '#56575142';
+  context.font = '700 20px Georgia, serif';
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  context.fillText('刮开', width / 2, height / 2);
+  context.fillText('✦', width / 2, height / 2);
+  context.fillStyle = '#000';
   context.globalCompositeOperation = 'destination-out';
 }
 
@@ -36,7 +46,7 @@ function erasePoint(tile, point) {
   const x = (point % columns) * step + step / 2;
   const y = Math.floor(point / columns) * step + step / 2;
   tile.context.beginPath();
-  tile.context.arc(x, y, radius, 0, Math.PI * 2);
+  tile.context.ellipse(x, y, radius + (point % 4), radius - (point % 3), (point % 7) * 0.21, 0, Math.PI * 2);
   tile.context.fill();
   return true;
 }
@@ -54,7 +64,7 @@ function foilMostlyCleared(tile) {
   return clear >= total * 0.52;
 }
 
-export function attachScratchBoard(board, onChange) {
+export function attachScratchBoard(board, onChange, onStroke) {
   const tiles = [...board.querySelectorAll('.scratch-cell')].map((element, index) => {
     const canvas = element.querySelector('canvas');
     canvas.width = width;
@@ -65,12 +75,32 @@ export function attachScratchBoard(board, onChange) {
   });
   let activePointer = null;
   let previous = null;
+  let lastDust = -Infinity;
+
+  function scatter(point, rect, direction, strength) {
+    const now = performance.now();
+    if (reducedMotion.matches || now - lastDust < 36) return;
+    lastDust = now;
+    const dust = document.createElement('span');
+    dust.className = 'foil-dust';
+    dust.setAttribute('aria-hidden', 'true');
+    dust.style.left = (point.x - rect.left) + 'px';
+    dust.style.top = (point.y - rect.top) + 'px';
+    board.append(dust);
+    const fall = dust.animate(
+      [{ transform: 'translate(-2px, -3px)', opacity: 0.9 },
+        { transform: `translate(${direction * (8 + 12 * strength)}px, ${11 + 10 * strength}px) scale(.74)`, opacity: 0 }],
+      { duration: 235 + strength * 80, easing: 'cubic-bezier(.21,.57,.7,1)' },
+    );
+    fall.finished.then(() => dust.remove(), () => dust.remove());
+  }
 
   function reveal(tile) {
     tile.revealed = true;
     tile.canvas.hidden = true;
     tile.face.removeAttribute('aria-hidden');
     tile.face.parentElement.classList.add('revealed');
+    if (tiles.every(item => item.revealed)) board.classList.add('is-cleared');
   }
 
   function apply(marks) {
@@ -86,12 +116,16 @@ export function attachScratchBoard(board, onChange) {
     const tile = tiles.find(item => !item.revealed);
     if (!tile) return;
     reveal(tile);
+    onStroke(0.36);
     onChange([[tile.index, null]]);
   }
 
   function draw(event) {
     const bounds = tiles.flatMap(tile => tile.revealed || !tile.context ? [] : [[tile, tile.canvas.getBoundingClientRect()]]);
     const changes = new Map();
+    let touched;
+    let strength = 0.14;
+    let direction = 0;
 
     function dab(x, y) {
       for (const [tile, rect] of bounds) {
@@ -100,6 +134,7 @@ export function attachScratchBoard(board, onChange) {
         const row = Math.floor((y - rect.top) / rect.height * (height / step));
         const point = row * columns + column;
         if (!erasePoint(tile, point)) return;
+        touched = { x, y };
         if (!changes.has(tile.index)) changes.set(tile.index, []);
         changes.get(tile.index).push(point);
         return;
@@ -108,16 +143,32 @@ export function attachScratchBoard(board, onChange) {
 
     const samples = event.getCoalescedEvents?.();
     for (const sample of samples?.length ? samples : [event]) {
-      const next = { x: sample.clientX, y: sample.clientY };
+      const next = { x: sample.clientX, y: sample.clientY, time: sample.timeStamp };
       const start = previous ?? next;
       const dx = next.x - start.x;
       const dy = next.y - start.y;
-      const count = Math.max(1, Math.ceil(Math.hypot(dx, dy) / strokeSpacing));
+      const distance = Math.hypot(dx, dy);
+      strength = Math.min(1, Math.max(strength, distance / Math.max(8, next.time - start.time) / 1.4));
+      if (dx) direction = Math.sign(dx);
+      const count = Math.max(1, Math.ceil(distance / strokeSpacing));
       for (let i = 1; i <= count; i += 1) dab(start.x + dx * i / count, start.y + dy * i / count);
       previous = next;
     }
 
+    const rect = board.getBoundingClientRect();
+    const x = previous.x - rect.left;
+    const y = previous.y - rect.top;
+    const toolOnBoard = bounds.length > 0 && x >= 0 && y >= 0 && x < rect.width && y < rect.height;
+    if (toolOnBoard) {
+      board.style.setProperty('--tool-x', (x - 6) + 'px');
+      board.style.setProperty('--tool-y', (y - 20) + 'px');
+      board.style.setProperty('--tool-angle', (-15 + direction * strength * 18) + 'deg');
+    }
+    board.classList.toggle('is-scraping', toolOnBoard);
+
     if (!changes.size) return;
+    onStroke(strength);
+    scatter(touched, rect, direction, strength);
     for (const index of changes.keys()) {
       const tile = tiles[index];
       if (foilMostlyCleared(tile)) {
@@ -128,8 +179,12 @@ export function attachScratchBoard(board, onChange) {
     onChange(changes);
   }
 
+  // Consume touch gestures on the foil so they cannot spill into the next tap.
+  board.addEventListener('touchstart', event => {
+    if (!board.classList.contains('is-cleared')) event.preventDefault();
+  }, { passive: false });
   board.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || activePointer !== null) return;
+    if (event.button !== 0 || activePointer !== null || board.classList.contains('is-cleared')) return;
     activePointer = event.pointerId;
     previous = null;
     board.setPointerCapture(event.pointerId);
@@ -141,9 +196,12 @@ export function attachScratchBoard(board, onChange) {
   board.addEventListener('pointerup', event => {
     if (event.pointerId !== activePointer) return;
     draw(event);
-    activePointer = null;
   });
-  board.addEventListener('lostpointercapture', () => { activePointer = null; });
+  board.addEventListener('lostpointercapture', event => {
+    if (event.pointerId !== activePointer) return;
+    activePointer = null;
+    board.classList.remove('is-scraping');
+  });
 
   return { apply, revealNext };
 }

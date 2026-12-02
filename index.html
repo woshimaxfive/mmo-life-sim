@@ -3,100 +3,105 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#172e26">
-  <meta name="description" content="一家虚构的街角彩票店。选一张纸票，亲手刮开，用虚拟积分完成一局。">
+  <meta name="theme-color" content="#293f35">
+  <meta name="description" content="走到街角柜台挑一张纸票，亲手刮开银膜。">
   <title>巷口刮刮乐 · 网游人生模拟</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./modes/lottery/styles.css">
   <script type="module" src="./modes/lottery/app.js"></script>
 </head>
 <body>
-  <header class="site-header">
-    <div class="site-header-inner">
-      <a class="brand" href="./" aria-label="网游人生模拟首页">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <span>网游人生模拟<small>MMO LIFE SIM</small></span>
-      </a>
-      <nav aria-label="游戏入口">
-        <a class="nav-current" href="#counter" aria-current="page">彩票店</a>
-        <button class="plain-button" id="open-rules" type="button">怎么玩</button>
-      </nav>
-    </div>
-  </header>
-
-  <main class="page">
-    <section class="hero" aria-labelledby="shop-title">
-      <img src="./modes/lottery/assets/corner-shop.webp" width="1520" height="507" fetchpriority="high" alt="">
-      <div class="hero-copy">
-        <p class="hero-kicker">街角彩票店</p>
-        <h1 id="shop-title">巷口刮刮乐</h1>
-        <p class="hero-description">挑一张想试的票，亲手刮开。<br class="mobile-break">看看能不能把手里的积分攒到 400。</p>
+  <div class="shop-frame">
+    <header>
+      <div class="shop-awning">
+        <h1>巷口刮刮乐</h1>
+        <div class="shop-tools">
+          <button class="room-button" id="open-rules" type="button">玩法</button>
+          <button class="room-button" id="sound-toggle" type="button" aria-pressed="true">音效开</button>
+        </div>
       </div>
-    </section>
-
-    <noscript><p class="storage-warning">启用 JavaScript 后即可买票和刮奖。</p></noscript>
-    <p class="storage-warning" id="storage-warning" role="status" hidden>浏览器无法保存这局进度。刷新或关闭页面会丢失本局。</p>
-
-    <div class="shop-layout" id="counter">
-      <section class="counter" aria-labelledby="counter-title">
-        <div class="section-heading">
-          <h2 id="counter-title" tabindex="-1">挑一张票</h2>
+      <div class="shop-room" id="shop-room">
+        <div class="room-art" aria-hidden="true">
+          <div class="room-window"></div>
+          <div class="room-cubby"><i></i><i></i><i></i></div>
         </div>
-        <p class="shop-message" id="shop-message" hidden></p>
-        <div class="tickets" id="ticket-list" aria-label="柜台上的彩票"></div>
-      </section>
-
-      <aside class="wallet" aria-labelledby="wallet-title">
-        <div class="wallet-heading">
-          <h2 id="wallet-title">我的钱包</h2>
-          <span>虚拟积分</span>
+        <div class="shopkeeper">
+          <img class="clerk" src="./modes/lottery/assets/clerk-blue-apron.webp" width="580" height="580" alt="柜台后微笑的蓝围裙店员">
+          <p class="clerk-line" id="clerk-line" aria-live="polite">票都在架上，挑张顺眼的。</p>
         </div>
-        <div class="wallet-balance"><output id="balance" aria-label="剩余积分">120</output> <span>分</span></div>
-        <label class="goal-label" for="goal-progress"><span>本局目标</span> <span id="goal-label">120 / 400</span></label>
-        <progress id="goal-progress" max="400" value="120"></progress>
-        <dl class="wallet-stats">
-          <div><dt>买票花费</dt><dd id="spent">0</dd></div>
-          <div><dt>中奖所得</dt><dd id="earned">0</dd></div>
-        </dl>
-        <div class="wallet-last" id="last-result">柜台还没有兑奖记录。</div>
-        <button class="primary-button wallet-button" id="resume-ticket" type="button" hidden>继续刮票</button>
-        <button class="primary-button wallet-button" id="new-game" type="button" hidden>再玩一局</button>
+      </div>
+    </header>
+
+    <main class="countertop">
+      <div class="table-inner">
+        <noscript><p class="storage-warning">启用 JavaScript 后即可拿票和刮奖。</p></noscript>
+        <p class="storage-warning" id="storage-warning" role="status" hidden>浏览器无法保存本局进度。</p>
+
+        <section class="counter" id="counter" aria-labelledby="counter-title">
+          <h2 class="sr-only" id="counter-title" tabindex="-1">柜台上的票</h2>
+          <div class="tickets" id="ticket-list"></div>
+          <div class="counter-actions">
+            <button class="primary-button" id="resume-ticket" type="button" hidden>拿回刚才的票</button>
+            <button class="primary-button" id="new-game" type="button" hidden>再玩一局</button>
+          </div>
+        </section>
+
+        <section class="workbench" id="ticket-workbench" aria-labelledby="bench-title" hidden>
+          <button class="room-button back-button" id="back-to-counter" type="button">‹ 回柜台</button>
+          <h2 class="sr-only" id="bench-title">手边的彩票</h2>
+          <div class="bench-surface">
+            <div id="ticket-content"></div>
+            <div class="scratch-actions" id="scratch-actions">
+              <p class="scratch-status" id="scratch-status" role="status"></p>
+              <button class="room-button" id="reveal-cell" type="button">刮开一格</button>
+              <button class="primary-button" id="settle-ticket" type="button" disabled>兑奖</button>
+            </div>
+            <div class="receipt" id="receipt-actions" hidden>
+              <div class="receipt-paper" role="status">
+                <p class="receipt-title">兑奖单</p>
+                <p id="receipt-prize"></p>
+                <p id="receipt-note"></p>
+                <span class="receipt-stamp" aria-hidden="true">已兑</span>
+              </div>
+              <button class="primary-button" id="repeat-ticket" type="button">再拿一张</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="counter-edge">
+      <p id="shop-message">轻点架上的纸票</p>
+      <aside class="register" aria-label="游戏钱包">
+        <div class="readout"><span>手里还有</span> <output id="balance" aria-label="剩余积分">120</output> <span>分</span></div>
+        <details class="wallet-book">
+          <summary>账单</summary>
+          <div class="wallet-page">
+            <label class="goal-label" for="goal-progress"><span>本局目标</span> <span id="goal-label">120 / 400</span></label>
+            <progress id="goal-progress" max="400" value="120"></progress>
+            <dl class="wallet-stats">
+              <div><dt>买票花费</dt><dd id="spent">0</dd></div>
+              <div><dt>中奖所得</dt><dd id="earned">0</dd></div>
+            </dl>
+            <p class="wallet-last" id="last-result">柜台还没有兑奖记录。</p>
+          </div>
+        </details>
       </aside>
-    </div>
-
-    <footer class="site-footer">
-      <span>积分仅用于游戏。</span>
-      <span id="save-note">进度保存在当前浏览器。</span>
     </footer>
-  </main>
+  </div>
 
-  <dialog class="modal rules-modal" id="rules-dialog" aria-labelledby="rules-title">
+  <dialog class="rules-modal" id="rules-dialog" aria-labelledby="rules-title">
     <div class="dialog-heading">
       <h2 id="rules-title">怎么玩</h2>
       <form method="dialog"><button class="close-button" aria-label="关闭玩法" autofocus>×</button></form>
     </div>
     <ol class="how-to">
-      <li>带着 <span id="start-balance">120</span> 积分进店。挑一张付得起的票，每次处理一张。</li>
-      <li>在票面上按住拖动刮除银色涂层，也可以点「刮开一格」。</li>
-      <li>全部刮完后点击「兑奖」。余额达到 400 就赢，余额不足以再买最便宜的票时，这局结束。</li>
+      <li>带着 <span id="start-balance">120</span> 积分进店。点一张付得起的票，每次只拿一张。</li>
+      <li>用鼠标或手指拖动刮除银膜，也可以点「刮开一格」。</li>
+      <li>全部刮完后点「兑奖」。余额达到 400 就赢，买不起下一张票时本局结束。</li>
     </ol>
     <div class="ticket-rules" id="ticket-rules"></div>
-  </dialog>
-
-  <dialog class="modal ticket-modal" id="ticket-dialog" aria-labelledby="dialog-title">
-    <div class="dialog-heading">
-      <h2 id="dialog-title">刮开彩票</h2>
-      <form method="dialog"><button class="close-button" aria-label="关闭票面" autofocus>×</button></form>
-    </div>
-    <div id="ticket-content"></div>
-    <div class="dialog-actions" id="scratch-actions" hidden>
-      <p class="scratch-status" id="scratch-status" role="status"></p>
-      <button class="secondary-button" id="reveal-cell" type="button">刮开一格</button>
-      <button class="primary-button" id="settle-ticket" type="button" disabled>兑奖</button>
-    </div>
-    <div class="dialog-actions receipt-actions" id="receipt-actions" hidden>
-      <form method="dialog"><button class="primary-button" id="back-to-counter">回到柜台</button></form>
-    </div>
+    <p class="rules-note" id="save-note">积分仅用于游戏，进度保存在当前浏览器。</p>
   </dialog>
 </body>
 </html>
