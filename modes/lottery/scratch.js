@@ -2,8 +2,14 @@ import { SCRATCH } from './game.js';
 
 const { width, height, step } = SCRATCH;
 const columns = width / step;
+const rows = height / step;
 const radius = 14;
-const strokeSpacing = 7;
+const strokeSpacing = 5;
+// A wide scrape uses several existing dabs, so the same saved points replay either tool.
+const brushOffsets = {
+  fine: [[0, 0]],
+  wide: [[0, 0], [-3, 0], [3, 0], [0, -3], [0, 3], [-2, -2], [2, -2], [-2, 2], [2, 2]],
+};
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 function grain(x, y) {
@@ -76,6 +82,12 @@ export function attachScratchBoard(board, onChange, onStroke) {
   let activePointer = null;
   let previous = null;
   let lastDust = -Infinity;
+  let brush = 'fine';
+
+  function setBrush(next) {
+    brush = next;
+    board.dataset.brush = next;
+  }
 
   function scatter(point, rect, direction, strength) {
     const now = performance.now();
@@ -104,19 +116,33 @@ export function attachScratchBoard(board, onChange, onStroke) {
   }
 
   function apply(marks) {
-    tiles.forEach((tile, index) => {
+    const completed = [];
+    tiles.forEach(tile => {
       if (tile.revealed) return;
-      const saved = marks[index];
-      if (saved === null) reveal(tile);
-      else if (tile.context) saved.forEach(point => erasePoint(tile, point));
+      const saved = marks[tile.index];
+      if (saved === null) {
+        reveal(tile);
+        return;
+      }
+      if (!tile.context) return;
+      let changed = false;
+      for (const point of saved) {
+        if (erasePoint(tile, point)) changed = true;
+      }
+      // Restored and merged strokes can clear a cell without another local drag.
+      if (changed && foilMostlyCleared(tile)) {
+        reveal(tile);
+        completed.push([tile.index, null]);
+      }
     });
+    if (completed.length) onChange(completed);
   }
 
   function revealNext() {
     const tile = tiles.find(item => !item.revealed);
     if (!tile) return;
     reveal(tile);
-    onStroke(0.36);
+    onStroke(0.36, brush);
     onChange([[tile.index, null]]);
   }
 
@@ -131,12 +157,20 @@ export function attachScratchBoard(board, onChange, onStroke) {
       for (const [tile, rect] of bounds) {
         if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) continue;
         const column = Math.floor((x - rect.left) / rect.width * columns);
-        const row = Math.floor((y - rect.top) / rect.height * (height / step));
-        const point = row * columns + column;
-        if (!erasePoint(tile, point)) return;
-        touched = { x, y };
-        if (!changes.has(tile.index)) changes.set(tile.index, []);
-        changes.get(tile.index).push(point);
+        const row = Math.floor((y - rect.top) / rect.height * rows);
+        const marks = changes.get(tile.index) ?? [];
+        const before = marks.length;
+        for (const [dx, dy] of brushOffsets[brush]) {
+          const px = column + dx;
+          const py = row + dy;
+          if (px < 0 || px >= columns || py < 0 || py >= rows) continue;
+          const point = py * columns + px;
+          if (erasePoint(tile, point)) marks.push(point);
+        }
+        if (marks.length > before) {
+          touched = { x, y };
+          changes.set(tile.index, marks);
+        }
         return;
       }
     }
@@ -160,14 +194,14 @@ export function attachScratchBoard(board, onChange, onStroke) {
     const y = previous.y - rect.top;
     const toolOnBoard = bounds.length > 0 && x >= 0 && y >= 0 && x < rect.width && y < rect.height;
     if (toolOnBoard) {
-      board.style.setProperty('--tool-x', (x - 6) + 'px');
-      board.style.setProperty('--tool-y', (y - 20) + 'px');
+      board.style.setProperty('--tool-x', x + 'px');
+      board.style.setProperty('--tool-y', y + 'px');
       board.style.setProperty('--tool-angle', (-15 + direction * strength * 18) + 'deg');
     }
     board.classList.toggle('is-scraping', toolOnBoard);
 
     if (!changes.size) return;
-    onStroke(strength);
+    onStroke(strength, brush);
     scatter(touched, rect, direction, strength);
     for (const index of changes.keys()) {
       const tile = tiles[index];
@@ -177,6 +211,14 @@ export function attachScratchBoard(board, onChange, onStroke) {
       }
     }
     onChange(changes);
+  }
+
+  function stopScraping() {
+    const pointer = activePointer;
+    activePointer = null;
+    previous = null;
+    board.classList.remove('is-scraping');
+    if (pointer !== null && board.hasPointerCapture(pointer)) board.releasePointerCapture(pointer);
   }
 
   // Consume touch gestures on the foil so they cannot spill into the next tap.
@@ -196,12 +238,13 @@ export function attachScratchBoard(board, onChange, onStroke) {
   board.addEventListener('pointerup', event => {
     if (event.pointerId !== activePointer) return;
     draw(event);
+    stopScraping();
   });
-  board.addEventListener('lostpointercapture', event => {
-    if (event.pointerId !== activePointer) return;
-    activePointer = null;
-    board.classList.remove('is-scraping');
-  });
+  function cancelPointer(event) {
+    if (event.pointerId === activePointer) stopScraping();
+  }
+  board.addEventListener('pointercancel', cancelPointer);
+  board.addEventListener('lostpointercapture', cancelPointer);
 
-  return { apply, revealNext };
+  return { apply, revealNext, setBrush, stopScraping };
 }

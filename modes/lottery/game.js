@@ -4,18 +4,28 @@ export const SCRATCH = Object.freeze({ width: 160, height: 96, step: 4 });
 export const MARKS_PER_CELL = (SCRATCH.width / SCRATCH.step) * (SCRATCH.height / SCRATCH.step);
 
 export const TICKETS = Object.freeze({
+  'bird-slip': {
+    name: '翠鸟小签', price: 5, cells: 3, mechanic: 'birds',
+    summary: '横排刮出三个相同图案',
+    rule: '刮开一排三格，三个图案相同即中奖。白羽 10 分、青鸟 30 分、金冠 90 分。',
+  },
   birds: {
-    name: '青鸟连星', price: 10, cells: 9, art: '青',
+    name: '青鸟连星', price: 10, cells: 9, mechanic: 'birds',
     summary: '横排刮出三个相同图案',
     rule: '任意一横排出现三个相同图案就中奖。白羽 10 分、青鸟 30 分、金冠 90 分。各排奖金相加。',
   },
+  'alley-numbers': {
+    name: '巷口对号', price: 20, cells: 6, mechanic: 'lantern',
+    summary: '对中奖号，拿走格内奖金',
+    rule: '刮开六格，用格内号码对票面上的幸运号。每个相同号码赢得格内积分，所得积分相加。',
+  },
   lantern: {
-    name: '灯笼对号', price: 25, cells: 9, art: '灯',
+    name: '灯笼对号', price: 25, cells: 9, mechanic: 'lantern',
     summary: '对中奖号，拿走格内奖金',
     rule: '票面上方给出一个幸运号。刮开任意一格，号码与幸运号相同就赢得格内的积分。多格中的奖金相加。',
   },
   tide: {
-    name: '潮汐寻宝', price: 50, cells: 6, art: '潮',
+    name: '潮汐寻宝', price: 50, cells: 6, mechanic: 'tide',
     summary: '刮开潮池，找藏起来的宝物',
     rule: '六格里藏着贝壳、海玻璃、珊瑚、银币或金锚，分别值 5、10、20、50、250 分。空潮池不计分，所有宝物的积分相加。',
   },
@@ -46,12 +56,12 @@ function weightedIndex(items, random) {
 }
 
 function drawTicket(kind, number, random) {
-  const card = TICKETS[kind];
+  const { cells: cellCount, mechanic } = TICKETS[kind];
   const rollNumber = () => Math.floor(random() * 12) + 1;
-  const target = kind === 'lantern' ? rollNumber() : null;
-  const cells = Array.from({ length: card.cells }, () => {
-    if (kind === 'birds') return weightedIndex(BIRD_SYMBOLS, random);
-    if (kind === 'tide') return weightedIndex(TREASURES, random);
+  const target = mechanic === 'lantern' ? rollNumber() : null;
+  const cells = Array.from({ length: cellCount }, () => {
+    if (mechanic === 'birds') return weightedIndex(BIRD_SYMBOLS, random);
+    if (mechanic === 'tide') return weightedIndex(TREASURES, random);
     return { number: rollNumber(), prize: LANTERN_PRIZES[weightedIndex(LANTERN_PRIZES, random)].value };
   });
 
@@ -112,17 +122,22 @@ export function addScratchMarks(game, reference, changes) {
   return changed ? { ...game, pending: { ...game.pending, marks } } : game;
 }
 
+export function birdRowPrize(cells) {
+  const [first, second, third] = cells;
+  return first === second && first === third ? BIRD_SYMBOLS[first].value : 0;
+}
+
 export function payoutFor(ticket) {
   const { kind, target, cells } = ticket;
-  if (kind === 'birds') {
+  const { mechanic } = TICKETS[kind];
+  if (mechanic === 'birds') {
     let payout = 0;
     for (let row = 0; row < cells.length; row += 3) {
-      const [first, second, third] = cells.slice(row, row + 3);
-      if (first === second && first === third) payout += BIRD_SYMBOLS[first].value;
+      payout += birdRowPrize(cells.slice(row, row + 3));
     }
     return payout;
   }
-  if (kind === 'lantern') {
+  if (mechanic === 'lantern') {
     return cells.reduce((total, cell) => total + (cell.number === target ? cell.prize : 0), 0);
   }
   return cells.reduce((total, value) => total + TREASURES[value].value, 0);
@@ -153,15 +168,15 @@ function validMark(mark) {
 
 function validTicket(ticket, turn) {
   if (!ticket || !Object.hasOwn(TICKETS, ticket.kind) || ticket.number !== turn) return false;
-  const size = TICKETS[ticket.kind].cells;
+  const { cells: size, mechanic } = TICKETS[ticket.kind];
   if (!Array.isArray(ticket.cells) || ticket.cells.length !== size
     || !Array.isArray(ticket.marks) || ticket.marks.length !== size
     || !ticket.marks.every(validMark)) return false;
-  if (ticket.kind === 'lantern') {
+  if (mechanic === 'lantern') {
     return validNumber(ticket.target) && ticket.cells.every(cell => cell && validNumber(cell.number)
       && LANTERN_PRIZES.some(({ value }) => value === cell.prize));
   }
-  const symbols = ticket.kind === 'birds' ? BIRD_SYMBOLS : TREASURES;
+  const symbols = mechanic === 'birds' ? BIRD_SYMBOLS : TREASURES;
   return ticket.target === null && ticket.cells.every(cell => nonnegativeInteger(cell) && cell < symbols.length);
 }
 

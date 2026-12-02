@@ -31,6 +31,22 @@ test('each ticket uses its own additive payout rule', () => {
   assert.equal(payoutFor({ kind: 'tide', cells: [0, 1, 2, 0, 4, 5] }), 315);
 });
 
+test('5- and 20-point tickets charge their own price and save their shorter boards', () => {
+  for (const [kind, price, cells, payout] of [
+    ['bird-slip', 5, 3, 10],
+    ['alley-numbers', 20, 6, 60],
+  ]) {
+    const bought = buyTicket(createGame(), kind, () => 0);
+    assert.equal(bought.balance, START_BALANCE - price);
+    assert.equal(bought.pending.cells.length, cells);
+    const reloaded = parseSave(JSON.stringify(bought));
+    assert.deepEqual(reloaded, bought);
+    const settled = settleTicket(revealAll(reloaded), reference(reloaded));
+    assert.equal(settled.last.payout, payout);
+    assert.equal(settled.balance, START_BALANCE - price + payout);
+  }
+});
+
 test('a saved ticket retains the original result and merged scratch marks', () => {
   const first = buyTicket(createGame(), 'birds', () => 0);
   const ref = reference(first);
@@ -68,13 +84,14 @@ test('the last affordable ticket can still be settled and the game can end or wi
   assert.equal(buyTicket(game, 'lantern'), game);
 
   const nonmatching = [0, 0.6, 0.9];
-  for (let turn = 0; turn < 2; turn += 1) {
+  for (const [kind, balance] of [['birds', 10], ['bird-slip', 5], ['bird-slip', 0]]) {
     let index = 0;
-    game = revealAll(buyTicket(game, 'birds', () => nonmatching[index++ % nonmatching.length]));
+    assert.equal(gameStatus(game), 'open');
+    game = revealAll(buyTicket(game, kind, () => nonmatching[index++ % nonmatching.length]));
     assert.equal(gameStatus(game), 'pending');
     game = settleTicket(game, reference(game));
+    assert.equal(game.balance, balance);
   }
-  assert.equal(game.balance, 0);
   assert.equal(gameStatus(game), 'ended');
   assert.equal(buyTicket(game, 'birds'), game);
 

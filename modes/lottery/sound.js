@@ -76,18 +76,32 @@ function tap(at, frequency, duration, level) {
   source.stop(at + duration);
 }
 
-export function playSound(effect, strength = 0.35) {
+export function playSound(effect, strength = 0.35, brush = 'fine') {
   if (!enabled || context?.state !== 'running') return;
   const now = context.currentTime;
   if (effect === 'scrape') {
     if (now - lastScrape < 0.047) return;
     lastScrape = now;
-    noise(now, 0.05 + strength * 0.033, 1100 + strength * 1140, 0.052 + strength * 0.087);
+    const wide = brush === 'wide';
+    const duration = (wide ? 0.066 : 0.046) + strength * 0.03;
+    const frequency = (wide ? 850 : 1250) + strength * 1120;
+    noise(now, duration, frequency, 0.052 + strength * 0.087);
   } else if (effect === 'paper') {
     noise(now, 0.16, 930, 0.12);
     tap(now + 0.15, 155, 0.06, 0.075);
-  } else {
-    tap(now, 190, 0.10, 0.10);
-    if (effect === 'win') tap(now + 0.07, 965, 0.20, 0.09);
+  } else if (effect === 'buy') {
+    tap(now, 320, 0.06, 0.075);
+    tap(now + 0.033, 970, 0.08, 0.065);
+  } else if (effect === 'win') {
+    tap(now, 210, 0.08, 0.08);
+    tap(now + 0.055, 1047, 0.16, 0.09);
+    tap(now + 0.113, 1568, 0.21, 0.07);
+  } else if (effect === 'miss') {
+    noise(now, 0.09, 670, 0.065);
+    tap(now + 0.07, 155, 0.10, 0.072);
+  } else if (effect === 'close') {
+    noise(now, 0.22, 540, 0.063);
+    tap(now + 0.102, 295, 0.15, 0.064);
+    tap(now + 0.252, 196, 0.22, 0.047);
   }
 }
