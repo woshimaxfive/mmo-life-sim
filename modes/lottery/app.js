@@ -1,13 +1,20 @@
 import {
-  START_BALANCE, GOAL, TICKETS, BIRD_SYMBOLS, TREASURES,
-  createGame, gameStatus, buyTicket, addScratchMarks, settleTicket, parseSave, birdRowPrize,
+  createGame, roundLimits, gameStatus, buyTicket, addScratchMarks, settleTicket, settledTickets, parseSave,
 } from './game.js';
+import {
+  LINE_CELLS, RULES_VERSION, birdRowPrize, lanternLines, matchingPair, payoutFor, rulesForTicket,
+  sharedFactorBreakdown, ticketForPrint, ticketOdds, treasureCellPrize,
+} from './tickets.js';
 import { attachScratchBoard } from './scratch.js';
 import { canPlaySound, playSound, primeSound, setSoundEnabled, soundEnabled } from './sound.js';
 
 const byId = id => document.getElementById(id);
 const format = new Intl.NumberFormat('zh-CN');
-const SAVE_KEY = 'mmo-life-sim.lottery.v1';
+const percent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 2 });
+const progressPercent = new Intl.NumberFormat('zh-CN', { style: 'percent', minimumFractionDigits: 4 });
+const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 });
+const SAVE_KEY = 'mmo-life-sim.lottery.v4';
+const PREVIOUS_SAVE_KEYS = ['mmo-life-sim.lottery.v3', 'mmo-life-sim.lottery.v2', 'mmo-life-sim.lottery.v1'];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const room = byId('shop-room');
 const workbench = byId('ticket-workbench');
@@ -15,12 +22,12 @@ const benchSurface = workbench.querySelector('.bench-surface');
 const benchPaper = workbench.querySelector('.bench-paper');
 const rulesDialog = byId('rules-dialog');
 const walletBook = document.querySelector('.wallet-book');
+const walletHistory = byId('wallet-history');
+const counterResult = byId('counter-result');
 const ticketContent = byId('ticket-content');
-const receiptPaper = byId('receipt-paper');
+const previewOdds = byId('preview-odds');
 const backButton = byId('back-to-counter');
 const confirmButton = byId('confirm-purchase');
-const repeatButton = byId('repeat-ticket');
-const restartButton = byId('restart-ticket');
 const soundButton = byId('sound-toggle');
 const settleButton = byId('settle-ticket');
 const revealButton = byId('reveal-cell');
@@ -43,7 +50,13 @@ function storageFailed() {
 function readSave() {
   if (!saving) return null;
   try {
-    return parseSave(localStorage.getItem(SAVE_KEY));
+    const current = localStorage.getItem(SAVE_KEY);
+    if (current !== null) return parseSave(current);
+    for (const key of PREVIOUS_SAVE_KEYS) {
+      const previous = parseSave(localStorage.getItem(key));
+      if (previous) return previous;
+    }
+    return null;
   } catch {
     storageFailed();
     return null;
@@ -86,7 +99,7 @@ const ticketPrints = [
   { id: 'violet-lamps', kind: 'alley-numbers', name: '花灯夜色', art: 6, ink: '#342946' },
   { id: 'gold-seal', kind: 'alley-numbers', name: '金灯福签', art: 7, ink: '#644425' },
   { id: 'red-crackers', kind: 'alley-numbers', name: '满街红', art: 3, extraArt: true, ink: '#663326' },
-  { id: 'paper-lantern', kind: 'lantern', name: '灯笼对号', art: 4, ink: '#833825', default: true },
+  { id: 'paper-lantern', kind: 'lantern', name: '灯笼连线', legacyName: '灯笼对号', art: 4, ink: '#833825', default: true },
   { id: 'lantern-alley', kind: 'lantern', name: '纸灯街', art: 5, ink: '#594034' },
   { id: 'river-dusk', kind: 'tide', name: '江湾拾贝', art: 8, ink: '#24504b' },
   { id: 'blue-tide', kind: 'tide', name: '潮汐寻宝', art: 9, ink: '#223f5d', default: true },
@@ -98,9 +111,9 @@ const ticketPrints = [
   { id: 'violet-tide', kind: 'tide', name: '紫潮', art: 11, ink: '#473641', archived: true },
 ];
 
-const printLabels = { birds: '横排对图', lantern: '对幸运号', tide: '刮潮池' };
-const shelfRatios = { 5: 1, 10: 2 / 3, 20: 1 / 2, 25: 2 / 5, 50: 1 / 3 };
+const shelfRatios = { 5: 1, 10: 2 / 3, 20: 1 / 2, 30: 2 / 5, 50: 1 / 3 };
 const shelfPrints = ticketPrints.filter(print => !print.archived);
+const cardForPrint = ({ kind, id }) => ticketForPrint(kind, id);
 
 function printFor(kind, id) {
   return ticketPrints.find(print => print.kind === kind && print.id === id)
@@ -115,23 +128,100 @@ function printStyle({ art, extraArt, ink }) {
   return `--print-atlas: var(${atlas}); --print-size: ${columns * 100}% ${rows * 100}%; --print-x: ${x}%; --print-y: ${y}%; --print-ink: ${ink}`;
 }
 
+const coveredCell = '<span class="cell-face" aria-hidden="true"></span><canvas aria-hidden="true" hidden></canvas>';
+
+const crackerLayout = {
+  name: 'crackers',
+  zones: ({ cells }) => [{ id: 'cracker-zone', label: '爆竹区', stamp: '✴', count: cells, gold: true }],
+};
+const printedLayouts = {
+  cash: {
+    name: 'cash',
+    zones: ({ cells, label }) => [{ id: 'award-zone', label, stamp: '✦', count: cells }],
+  },
+  pairs: {
+    name: 'pairs',
+    zones: ({ cells, label, consecutive }) => [{
+      id: 'pair-zone', label, count: cells, stamp: consecutive ? '+' : '◆',
+      columns: consecutive ? ['左号', '右号', '本排奖金'] : ['左图', '右图', '本排奖金'],
+    }],
+  },
+  numbers: {
+    name: 'numbers', mark: '幸运号',
+    zones: ({ cells }) => [{ id: 'number-zone', label: '对号区', stamp: '◎', count: cells }],
+  },
+  'bonus-lines': {
+    name: 'lines', mark: '连线奖',
+    zones: ({ cells, symbols }) => {
+      const stars = symbols[1].glyph === '✦';
+      return [{ id: 'line-zone', label: stars ? '星阵区' : '灯阵区', stamp: symbols[1].glyph, count: cells }];
+    },
+  },
+  'treasure-prizes': {
+    name: 'treasure',
+    zones: ({ cells }) => [{ id: 'treasure-zone', label: '寻宝区', stamp: '✿', count: cells, gold: true }],
+  },
+  festival: {
+    name: 'festival', mark: '灯阵奖',
+    zones: ({ cells }) => [
+      { id: 'lights-zone', label: '灯阵区', stamp: '✺', count: LINE_CELLS },
+      { id: 'cash-zone', label: '开盏区', stamp: '◇', count: cells - LINE_CELLS, gold: true },
+    ],
+  },
+  'shared-factor': {
+    name: 'river',
+    zones: ({ cells }) => [
+      { id: 'shell-zone', label: '拾贝区', stamp: '◇', count: cells - 1 },
+      { id: 'factor-zone', label: '整票倍率', stamp: '×', count: 1, gold: true },
+    ],
+  },
+};
+
+function printedLayout(print, card) {
+  return print.id === 'red-crackers' ? crackerLayout : printedLayouts[card.mechanic];
+}
+
+function printedFace(print, card, layout, onShelf) {
+  const fields = layout.zones(card).map(({ id, label, stamp, count, gold, columns }) => {
+    const headings = columns?.map(heading => `<span class="scratch-column">${heading}</span>`).join('') ?? '';
+    const tiles = Array.from({ length: count }, (_, index) => {
+      const rowPrize = columns && index % columns.length === columns.length - 1;
+      const foil = `data-foil-stamp="${rowPrize ? '◇' : stamp}"${gold || rowPrize ? ' data-foil="gold"' : ''}`;
+      return onShelf ? `<i class="print-window" ${foil}></i>`
+        : `<span class="scratch-cell" ${foil}>${coveredCell}</span>`;
+    }).join('');
+    return `<span class="scratch-area"${onShelf ? '' : ` role="group" aria-labelledby="${id}"`}>
+      <span class="scratch-zone"${onShelf ? '' : ` id="${id}"`}>${label}</span>${headings}${tiles}
+    </span>`;
+  }).join('');
+  return `<span class="printed-sheet">
+    <span class="printed-banner">
+      <span class="printed-name">${print.name}</span>
+      <span class="printed-price">${card.price}<small>分</small></span>
+    </span>
+    ${layout.mark ? `<span class="printed-mark">${layout.mark} <strong>—</strong></span>` : ''}
+    <span class="printed-board ${layout.name}-board${onShelf ? '' : ' preview-board'}">${fields}
+      ${onShelf ? '' : '<span class="scratch-coin" aria-hidden="true" hidden></span>'}
+    </span>
+    <span class="printed-rule">${card.rule}</span>
+  </span>`;
+}
+
 function shelfPrint(print) {
   const { id, kind, name } = print;
-  const { mechanic, cells, price, summary } = TICKETS[kind];
+  const card = cardForPrint(print);
+  const { theme, price, rule } = card;
+  const layout = printedLayout(print, card);
   return `
-    <button class="counter-ticket theme-${mechanic}" data-ticket="${kind}" data-print="${id}" type="button"
-      style="${printStyle(print)}" aria-describedby="tip-${id}">
-      <span class="ticket-print" aria-hidden="true">
-        <span class="print-art"><span>${name}</span></span>
-        <span class="print-foil">${'<i></i>'.repeat(cells)}</span>
-        <span class="print-imprint"><span>${printLabels[mechanic]}</span><b>${price}<small> 分</small></b></span>
-      </span>
-      <span class="sr-only" id="tip-${id}">${summary}</span>
+    <button class="counter-ticket theme-${theme}" data-ticket="${kind}" data-print="${id}" type="button"
+      style="${printStyle(print)}" aria-label="${name} ${price} 分" aria-describedby="tip-${id}">
+      <span class="ticket-print printed-cover ${layout.name}-cover" data-price-tier="${price}" aria-hidden="true">${printedFace(print, card, layout, true)}</span>
+      <span class="sr-only" id="tip-${id}">${rule}</span>
     </button>`;
 }
 
 function shelfGroup(price) {
-  const prints = shelfPrints.filter(print => TICKETS[print.kind].price === price);
+  const prints = shelfPrints.filter(print => cardForPrint(print).price === price);
   return `
     <div class="ticket-group" id="rack-${price}" role="group" aria-label="${price} 分的票"
       style="--group-size: ${prints.length}; --paper-ratio: ${shelfRatios[price]}">
@@ -140,11 +230,8 @@ function shelfGroup(price) {
     </div>`;
 }
 
-const birdCell = `<span class="scratch-cell">
-  <span class="cell-face" aria-hidden="true"></span>
-  <canvas aria-hidden="true" hidden></canvas>
-</span>`;
-const birdPrint = (name, { cells, price, summary }) => `
+const birdCell = `<span class="scratch-cell">${coveredCell}</span>`;
+const birdPrint = (name, { cells, price, summary }, symbols) => `
   <span class="bird-art">
     <span class="bird-name">${name}</span>
     <span class="bird-price">${price}<small> 分</small></span>
@@ -154,13 +241,32 @@ const birdPrint = (name, { cells, price, summary }) => `
     <span class="scratch-coin" aria-hidden="true" hidden></span>
   </span>
   <span class="bird-legend">
-    <span>${summary}即中</span>
-    <span class="bird-prizes" aria-label="${BIRD_SYMBOLS.map(({ name, value }) => `${name} ${value} 分`).join('，')}">
-      ${BIRD_SYMBOLS.map(({ glyph, value }) => `<span aria-hidden="true">${glyph} <b>${value}</b></span>`).join('')}
+    <span>${summary}</span>
+    <span class="bird-prizes" aria-label="${symbols.map(({ name, value }) => `${name} ${value} 分`).join('，')}">
+      ${symbols.map(({ glyph, value }) => `<span aria-hidden="true">${glyph} <b>${value}</b></span>`).join('')}
     </span>
   </span>`;
 
-const shelfPrices = [...new Set(shelfPrints.map(print => TICKETS[print.kind].price))]
+function oddsMarkup(print) {
+  const { breakEven, profit, maxPrize, topCopies } = ticketOdds(print.kind, print.id);
+  const { copies } = cardForPrint(print);
+  const values = [
+    ['回本率', percent.format(breakEven)],
+    ['净赚率', percent.format(profit)],
+    ['最高奖', `${compact.format(maxPrize)}分`, `${format.format(maxPrize)} 分`],
+    ['头奖比例', `${topCopies}/${compact.format(copies)}`, `${format.format(copies)} 张中有 ${topCopies} 张头奖`],
+  ];
+  return values.map(([label, value, exact]) =>
+    `<div><dt>${label}</dt><dd${exact ? ` title="${exact}" aria-label="${exact}"` : ''}>${value}</dd></div>`).join('');
+}
+
+function prizeBands(card) {
+  const labels = card.mechanic === 'match' ? card.symbols.map(symbol => symbol.name) : card.prizeLabels;
+  if (!labels) return '';
+  return labels.map((label, index) => `${label} ${format.format(card.prizes[index + 1][0])} 分`).join(' · ');
+}
+
+const shelfPrices = [...new Set(shelfPrints.map(print => cardForPrint(print).price))]
   .sort((left, right) => left - right);
 const ticketList = byId('ticket-list');
 const denominationNav = byId('denomination-nav');
@@ -169,8 +275,34 @@ ticketList.innerHTML = shelfPrices.map(shelfGroup).join('');
 denominationNav.innerHTML = shelfPrices.map(price => `
   <button type="button" data-price="${price}" aria-controls="rack-${price}" aria-label="查看 ${price} 分的票">${price} 分</button>`).join('');
 
-byId('ticket-rules').innerHTML = Object.values(TICKETS).map(card => `
-  <section><h3>${card.name} <span>${card.price} 分</span></h3><p>${card.rule}</p></section>`).join('');
+const prizeGroups = new Map();
+for (const print of shelfPrints) {
+  const { group } = cardForPrint(print);
+  if (!prizeGroups.has(group)) prizeGroups.set(group, []);
+  prizeGroups.get(group).push(print);
+}
+byId('ticket-rules').innerHTML = [...prizeGroups.values()].map(prints => {
+  const first = prints[0];
+  const card = cardForPrint(first);
+  const { source, price, copies, prizes } = card;
+  const { returnRate } = ticketOdds(first.kind, first.id);
+  const rows = prizes.slice().reverse().map(([points, count]) =>
+    `<tr><td>${points ? `${format.format(points)} 分` : '未中奖'}</td><td>${format.format(count)}</td></tr>`).join('');
+  const rules = prints.map(print => `<p><b>${print.name}</b> ${cardForPrint(print).rule}</p>`).join('');
+  return `<section><h3>${price} 分 <span>${source.name}奖组</span></h3>
+    ${rules}
+    <dl class="ticket-odds">${oddsMarkup(first)}</dl>
+    <details class="prize-table">
+      <summary>奖级与张数</summary>
+      <p>整组 ${format.format(copies)} 张 · 理论返奖率 ${percent.format(returnRate)}</p>
+      <table>
+        <thead><tr><th scope="col">单张总奖金</th><th scope="col">张数</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <p>样本为 <a href="${source.url}" target="_blank" rel="noopener">江苏体彩「${source.name}」${source.price} 元票</a>。</p>
+    </details>
+  </section>`;
+}).join('');
 
 const buyButtons = [...document.querySelectorAll('[data-ticket]')];
 
@@ -191,21 +323,46 @@ function setClerk(mood, line) {
   setText('clerk-line', line);
 }
 
+function netText(net) {
+  return net === 0 ? '刚好回本' : `${net > 0 ? '净赚' : '净亏'} ${format.format(Math.abs(net))} 分`;
+}
+
+function renderWalletHistory() {
+  const settled = settledTickets(state);
+  const records = state.pending ? [...settled, state.pending] : settled;
+  const wins = settled.filter(ticket => ticket.payout > 0).length;
+  const note = records.length ? `已记录 ${records.length} 张 · 中奖 ${wins} 张` : '还没有购票记录。';
+  setText('wallet-records', note);
+  walletHistory.innerHTML = records.slice().reverse().map(ticket => {
+    const card = rulesForTicket(ticket);
+    const print = printFor(ticket.kind, ticket.print);
+    const name = ticket.print ? (card.mechanic === 'numbers' && print.legacyName) || print.name : card.name;
+    let result = '待兑奖';
+    if (ticket.payout !== undefined) {
+      const award = ticket.payout ? `兑 ${format.format(ticket.payout)} 分` : '未中奖';
+      result = `${award} · ${netText(ticket.payout - card.price)}`;
+    }
+    return `<li><strong>第 ${format.format(ticket.number)} 张 · ${name}</strong>
+      <span>买 ${format.format(card.price)} 分 · ${result}</span></li>`;
+  }).join('');
+  walletHistory.hidden = !records.length;
+}
+
 function renderCounter() {
   const phase = gameStatus(state);
+  const { startBalance, goal } = roundLimits(state);
   setText('balance', format.format(state.balance));
   setText('turns', format.format(state.turns));
-  setText('goal-label', `${format.format(state.balance)} / ${GOAL}`);
-  byId('goal-progress').max = GOAL;
+  setText('start-balance', format.format(startBalance));
+  setText('rules-goal', compact.format(goal));
+  setText('goal-target', compact.format(goal));
+  setText('goal-percent', progressPercent.format(Math.min(state.balance / goal, 1)));
+  setText('goal-label', `${format.format(state.balance)} / ${format.format(goal)}`);
+  byId('goal-progress').max = goal;
   byId('goal-progress').value = state.balance;
   setText('spent', format.format(state.spent));
   setText('earned', format.format(state.earned));
-  if (state.last) {
-    const card = TICKETS[state.last.kind];
-    setText('last-result', `上次兑奖 · ${card.name} ${state.last.payout ? '+' + format.format(state.last.payout) + ' 分' : '未中奖'}`);
-  } else {
-    setText('last-result', '柜台还没有兑奖记录。');
-  }
+  if (walletBook.open) renderWalletHistory();
   if (!workbench.open) {
     const { clerk, mood } = counterMessages[phase];
     setClerk(mood, clerk);
@@ -215,25 +372,47 @@ function renderCounter() {
 
   for (const button of buyButtons) {
     const print = printFor(button.dataset.ticket, button.dataset.print);
-    const { price } = TICKETS[print.kind];
+    const { price } = cardForPrint(print);
     const unaffordable = state.balance < price;
     button.disabled = phase !== 'open' || unaffordable;
     button.setAttribute('aria-label', `拿起${print.name}，${price} 积分${unaffordable ? '，积分不足' : ''}`);
   }
 }
 
-function cellFace(ticket, value) {
-  const { mechanic } = TICKETS[ticket.kind];
-  if (mechanic === 'lantern') {
-    return `<strong class="cell-number">${ticketNumber(value.number)}</strong><span>${value.prize} 分</span>`;
+function cellFace(card, value, index, print) {
+  const { mechanic, symbols } = card;
+  const amount = (points, label) => `
+    <strong class="cell-amount">${format.format(points)} 分</strong>${label ? `<span>${label}</span>` : ''}`;
+  if (mechanic === 'numbers') {
+    return `<strong class="cell-number">${ticketNumber(value.number)}</strong><span>${format.format(value.prize)} 分</span>`;
   }
-  const symbol = (mechanic === 'birds' ? BIRD_SYMBOLS : TREASURES)[value];
-  return `<strong class="cell-symbol" aria-hidden="true">${symbol.glyph}</strong><span>${symbol.name}</span>`;
+  if ((mechanic === 'multiplier' || mechanic === 'shared-factor') && index === card.cells - 1) {
+    return `<strong class="cell-number">×${value}</strong>${mechanic === 'multiplier' ? '<span>整票倍率</span>' : ''}`;
+  }
+  if (mechanic === 'cash' || mechanic === 'shared-factor' || (mechanic === 'festival' && index >= LINE_CELLS)) {
+    return value ? amount(value, '奖金') : '<span>空签</span>';
+  }
+  if (mechanic === 'pairs' && index % 3 === 2) return amount(value, print ? '' : '本排奖金');
+  if (mechanic === 'pairs' && card.consecutive) return `<strong class="cell-number">${value + 1}</strong>`;
+  if (mechanic === 'treasure-prizes') {
+    const { prize, factor } = value;
+    if (print) {
+      if (!prize) return `<span>${print === 'red-crackers' ? '空签' : '空潮池'}</span>`;
+      const equation = factor > 1 ? `<span class="cell-equation">${format.format(prize)} 分 × ${factor}</span>` : '';
+      return `${equation}<strong class="cell-amount">${equation ? '= ' : ''}${format.format(treasureCellPrize(value))} 分</strong>`;
+    }
+    return prize ? amount(prize, factor > 1 ? `宝物 ×${factor}` : '宝物') : '<span>空潮池</span>';
+  }
+  const { name, glyph, value: points } = symbols[value];
+  const label = mechanic === 'multiplier' && points ? `${name} · ${points} 分` : name;
+  return `<strong class="cell-symbol" aria-hidden="true">${glyph}</strong><span>${label}</span>`;
 }
 
 function updateScratchControls() {
   const remaining = state.pending.marks.filter(mark => mark !== null).length;
-  setText('scratch-status', remaining ? `还剩 ${remaining} 格` : '可以兑奖了');
+  const payout = remaining ? 0 : payoutFor(state.pending);
+  if (payout) highlightWin(state.pending);
+  setText('scratch-status', remaining ? `还剩 ${remaining} 格` : payout ? `可兑 ${format.format(payout)} 分` : '这张未中奖');
   settleButton.disabled = remaining !== 0;
   const focus = document.activeElement;
   if (!remaining && (focus === revealButton || scratchTools.contains(focus))) {
@@ -267,7 +446,8 @@ function captureShelfPaper(button, lifting = false) {
   const { width, height } = rect;
   if (!width || !height) return null;
   const copy = cover.cloneNode(true);
-  copy.classList.add('traveling-ticket', `theme-${TICKETS[button.dataset.ticket].mechanic}`);
+  const { theme } = ticketForPrint(button.dataset.ticket, button.dataset.print);
+  copy.classList.add('traveling-ticket', `theme-${theme}`);
   copy.style.cssText = button.style.cssText;
   copy.style.width = `${width}px`;
   copy.style.height = `${height}px`;
@@ -324,6 +504,7 @@ function bringPaperIntoFocus(paper, previousRect) {
 
 function showWorkbench(focus) {
   walletBook.open = false;
+  setText('counter-result', '');
   if (!workbench.open) workbench.showModal();
   focus.focus({ preventScroll: true });
 }
@@ -332,21 +513,20 @@ function setWorkbenchActions(view) {
   workbench.dataset.view = view;
   byId('purchase-actions').hidden = view !== 'preview';
   byId('scratch-actions').hidden = view !== 'scratch';
-  byId('receipt-actions').hidden = view !== 'receipt';
-  receiptPaper.hidden = view !== 'receipt';
-  backButton.classList.toggle('primary-button', view === 'receipt');
-  setText('back-to-counter', { preview: '放回票架', scratch: '回柜台', receipt: '收票回柜台' }[view]);
+  previewOdds.hidden = view !== 'preview';
+  setText('back-to-counter', view === 'preview' ? '放回票架' : '回柜台');
 }
 
-function openPreview(button) {
-  const print = printFor(button.dataset.ticket, button.dataset.print);
-  const { price } = TICKETS[print.kind];
+function openPreview(print, button) {
+  const { price } = cardForPrint(print);
   if (gameStatus(state) !== 'open' || state.balance < price) return;
   primeSound();
   const pickup = captureShelfPaper(button, true);
   holdShelfSlot(button);
+  setClerk('look', '先看看票上的玩法。');
   activeTicket = { gameId: state.id, kind: print.kind, number: null, print: print.id };
   renderPaper(print);
+  previewOdds.innerHTML = oddsMarkup(print);
   setText('bench-title', `查看${print.name}`);
   setText('confirm-purchase', `买这张 · ${price} 分`);
   setWorkbenchActions('preview');
@@ -355,45 +535,108 @@ function openPreview(button) {
   playSound('paper');
 }
 
-function prepareBirdBoard(ticket) {
-  const board = ticketContent.querySelector('.bird-board');
+function prepareFoilBoard(board, ticket, card, print) {
+  board.classList.remove('preview-board');
   board.classList.add('scratch-board');
   board.setAttribute('role', 'group');
   board.setAttribute('aria-label', '刮奖区，拖动或使用刮开一格按钮');
   board.querySelectorAll('.scratch-cell').forEach((cell, index) => {
-    cell.querySelector('.cell-face').innerHTML = cellFace(ticket, ticket.cells[index]);
+    cell.querySelector('.cell-face').innerHTML = cellFace(card, ticket.cells[index], index, print);
     cell.querySelector('canvas').hidden = false;
   });
   board.querySelector('.scratch-coin').hidden = false;
 }
 
 function renderPaper(print, ticket = null) {
-  const { kind, name } = print;
-  const card = TICKETS[kind];
-  if (card.mechanic === 'birds') {
-    ticketContent.innerHTML = `<div class="scratch-paper bird-paper theme-birds" data-kind="${kind}" style="${printStyle(print)}">${birdPrint(name, card)}</div>`;
-    if (ticket) prepareBirdBoard(ticket);
-    return;
+  const { kind } = print;
+  const card = ticket ? rulesForTicket(ticket) : cardForPrint(print);
+  const { mechanic, theme } = card;
+  const name = (mechanic === 'numbers' && print.legacyName) || print.name;
+  const layout = !ticket || (ticket.rulesVersion === RULES_VERSION && !print.archived)
+    ? printedLayout(print, card) : null;
+  if (layout) {
+    let paper = ticket && ticketContent.querySelector(`.printed-paper[data-print="${print.id}"]`);
+    if (!paper) {
+      ticketContent.innerHTML = `<div class="scratch-paper printed-paper ${layout.name}-paper theme-${theme}"
+        data-mechanic="${mechanic}" data-print="${print.id}" style="${printStyle(print)}">
+        ${printedFace(print, card, layout, false)}
+      </div>`;
+      paper = ticketContent.firstElementChild;
+    }
+    if (ticket) {
+      paper.getAnimations().forEach(animation => animation.cancel());
+      const mark = paper.querySelector('.printed-mark strong');
+      if (mark) mark.textContent = mechanic === 'numbers' ? ticketNumber(ticket.target) : `${format.format(ticket.bonus)} 分`;
+      prepareFoilBoard(paper.querySelector('.printed-board'), ticket, card, print.id);
+    }
+    return name;
+  }
+  if (mechanic === 'match' || mechanic === 'birds') {
+    const symbols = mechanic === 'match'
+      ? card.symbols.map((symbol, index) => ({ ...symbol, value: card.prizes[index + 1][0] })) : card.symbols;
+    ticketContent.innerHTML = `<div class="scratch-paper bird-paper theme-${theme}" data-kind="${kind}" style="${printStyle(print)}">${birdPrint(name, card, symbols)}</div>`;
+    if (ticket) prepareFoilBoard(ticketContent.querySelector('.bird-board'), ticket, card);
+    return name;
   }
 
-  const target = ticket && card.mechanic === 'lantern'
+  const target = ticket && mechanic === 'numbers'
     ? `<div class="lucky-number">幸运号 <strong>${ticketNumber(ticket.target)}</strong></div>` : '';
-  const cells = Array.from({ length: card.cells }, (_, index) => `
-    <div class="scratch-cell">${ticket ? `
-      <div class="cell-face" aria-hidden="true">${cellFace(ticket, ticket.cells[index])}</div>
-      <canvas aria-hidden="true"></canvas>` : ''}</div>`).join('');
+  const bonus = ticket && mechanic === 'bonus-lines'
+    ? `<div class="lucky-number line-award">连线奖 <strong>${format.format(ticket.bonus)}</strong> 分</div>` : '';
+  const cells = Array.from({ length: card.cells }, (_, index) => {
+    let label = '';
+    if ((mechanic === 'multiplier' || mechanic === 'shared-factor') && index === card.cells - 1) label = '倍率';
+    if (mechanic === 'pairs' && index % 3 === 2) label = '本排奖';
+    return `<div class="scratch-cell">
+      ${ticket ? `<div class="cell-face" aria-hidden="true">${cellFace(card, ticket.cells[index], index)}</div>
+        <canvas aria-hidden="true"></canvas>` : ''}
+      ${label ? `<span class="cell-label" aria-hidden="true">${label}</span>` : ''}
+    </div>`;
+  }).join('');
+  const bands = prizeBands(card);
   ticketContent.innerHTML = `
-    <div class="scratch-paper theme-${card.mechanic}" style="${printStyle(print)}">
+    <div class="scratch-paper theme-${theme}" data-mechanic="${mechanic}" style="${printStyle(print)}">
       <div class="paper-heading">
         <span class="paper-name">${name}</span>
-        ${target || `<span class="paper-price">${card.price} 分</span>`}
+        ${target || bonus || `<span class="paper-price">${card.price} 分</span>`}
       </div>
-      <p class="paper-rule">${card.rule}</p>
+      <p class="paper-rule">${card.rule}${bands ? `<span class="prize-bands">${bands}</span>` : ''}</p>
       <div class="${ticket ? 'scratch-board' : 'preview-board'}" role="group" aria-label="刮奖区">
         ${cells}
         ${ticket ? '<div class="scratch-coin" aria-hidden="true"></div>' : ''}
       </div>
     </div>`;
+  return name;
+}
+
+function highlightWin(ticket) {
+  const { cells, target } = ticket;
+  const card = rulesForTicket(ticket);
+  const { mechanic, symbols } = card;
+  if (mechanic === 'match' || mechanic === 'birds') {
+    ticketContent.querySelectorAll('.bird-row').forEach((row, index) => {
+      const hasPrize = mechanic === 'match' || birdRowPrize(cells.slice(index * 3, index * 3 + 3)) > 0;
+      row.classList.toggle('is-match', hasPrize);
+    });
+    return;
+  }
+
+  const lines = ['lines', 'bonus-lines', 'festival'].includes(mechanic) ? new Set(lanternLines(cells).flat()) : null;
+  ticketContent.querySelectorAll('.scratch-cell').forEach((cell, index) => {
+    const value = cells[index];
+    const rowStart = index - index % 3;
+    const hasPrize = lines?.has(index)
+      || (mechanic === 'cash' && value > 0)
+      || (mechanic === 'festival' && index >= LINE_CELLS && value > 0)
+      || (mechanic === 'shared-factor' && value > 0)
+      || (mechanic === 'pairs' && matchingPair(card, cells[rowStart], cells[rowStart + 1]))
+      || (mechanic === 'numbers' && value.number === target)
+      || (mechanic === 'treasure-prizes' && value.prize > 0)
+      || (mechanic === 'stars' && value === 1)
+      || (mechanic === 'tide' && symbols[value].value > 0)
+      || (mechanic === 'multiplier' && (index === cells.length - 1 || symbols[value].value > 0));
+    cell.classList.toggle('is-match', hasPrize);
+  });
 }
 
 function openTicket(inPlace = false) {
@@ -402,13 +645,13 @@ function openTicket(inPlace = false) {
   const previousRect = workbench.open && !reducedMotion.matches
     ? ticketContent.firstElementChild?.getBoundingClientRect() : null;
   const print = printFor(ticket.kind, ticket.print);
-  const reference = { gameId: state.id, number: ticket.number, kind: ticket.kind, cells: ticket.cells, print: print.id };
+  const reference = { ...ticket, gameId: state.id, print: print.id };
   activeTicket = reference;
-  setText('bench-title', `第 ${ticket.number} 张 · ${print.name}`);
   setClerk('look', '这张归你了。慢慢刮。');
   clearFlight();
   holdShelfSlot(buyButtons.find(button => button.dataset.print === print.id));
-  renderPaper(print, ticket);
+  const name = renderPaper(print, ticket);
+  setText('bench-title', `第 ${ticket.number} 张 · ${name}`);
   scratchBoard = attachScratchBoard(
     ticketContent.querySelector('.scratch-board'),
     changes => changeGame(current => addScratchMarks(current, reference, changes)),
@@ -423,43 +666,33 @@ function openTicket(inPlace = false) {
   playSound(inPlace ? 'buy' : 'paper');
 }
 
-function showReceipt(last) {
-  const { cells, mechanic, price } = TICKETS[last.kind];
+function settleAtCounter(last) {
+  const { price, mechanic } = rulesForTicket(last);
+  const net = netText(last.payout - price);
   const phase = gameStatus(state);
-  const closing = phase === 'won' || phase === 'ended';
-  const mood = closing ? counterMessages[phase].mood : last.payout ? 'win' : 'miss';
-  const endMessage = phase === 'won' ? '攒到了本局目标。' : phase === 'ended' ? '本局结束' : '';
-  const resultLine = mechanic === 'birds' && last.payout === price
-    ? '中了！刚好把票钱挣回来。'
-    : last.payout ? '哎，中了。分给你加上了。' : '这张空了。还想拿票就招呼我。';
-  const coin = ticketContent.querySelector('.scratch-coin');
-  setText('bench-title', '这张已经兑完');
-  setText('receipt-prize', last.payout ? `中奖 +${format.format(last.payout)} 分` : '这张没中');
-  setText('receipt-note', endMessage);
-  byId('receipt-note').hidden = !endMessage;
-  setClerk(mood, closing ? counterMessages[phase].clerk : resultLine);
-  scratchBoard.apply(Array(cells).fill(null));
-  scratchBoard = null;
-  coin.hidden = true;
-  if (mechanic === 'birds' && last.payout) {
-    ticketContent.querySelectorAll('.bird-row').forEach((row, index) => {
-      const prize = birdRowPrize(activeTicket.cells.slice(index * 3, index * 3 + 3));
-      row.classList.toggle('is-match', prize > 0);
-    });
+  const breakdown = mechanic === 'shared-factor' ? sharedFactorBreakdown(activeTicket.cells) : null;
+  returnToCounter();
+  if (breakdown) {
+    counterResult.innerHTML = `<span class="receipt-math">
+      <span class="receipt-step">奖金小计 <strong>${format.format(breakdown.subtotal)} 分</strong></span>
+      <span class="receipt-sign" aria-hidden="true">×</span>
+      <span class="receipt-step">整票倍率 <strong>${breakdown.factor}</strong></span>
+      <span class="receipt-sign" aria-hidden="true">=</span>
+      <span class="receipt-step">到账 <strong>${format.format(last.payout)} 分</strong></span>
+    </span>
+    <span class="receipt-net">${net}</span>`;
+  } else {
+    const award = last.payout ? `+${format.format(last.payout)} 分入账` : '未中奖';
+    setText('counter-result', `${award} · ${net}`);
   }
-  receiptPaper.classList.toggle('is-win', last.payout > 0);
-  receiptPaper.classList.toggle('is-closing', phase === 'ended');
-  setText('receipt-stamp', last.payout ? '入账' : '已兑');
-  setText('repeat-ticket', `再拿一张 · ${price} 分`);
-  setWorkbenchActions('receipt');
-  updateReceiptButtons();
-  (restartButton.hidden ? backButton : restartButton).focus({ preventScroll: true });
-}
-
-function updateReceiptButtons() {
-  const phase = gameStatus(state);
-  restartButton.hidden = phase !== 'won' && phase !== 'ended';
-  repeatButton.hidden = phase !== 'open' || state.balance < TICKETS[activeTicket.kind].price;
+  counterResult.classList.toggle('is-win', last.payout > 0);
+  if (!reducedMotion.matches) {
+    counterResult.animate([
+      { opacity: 0, transform: 'translateY(8px)' },
+      { opacity: 1, transform: 'translateY(0)' },
+    ], { duration: 230, easing: 'ease-out' });
+  }
+  if (phase === 'open') setClerk(last.payout ? 'win' : 'miss', last.payout ? '兑好了。' : '这张空了。');
 }
 
 function returnToCounter() {
@@ -472,12 +705,16 @@ function returnToCounter() {
   holdShelfSlot(null);
   activeTicket = null;
   scratchBoard = null;
-  receiptPaper.hidden = true;
+  previewOdds.hidden = true;
   ticketContent.replaceChildren();
   renderCounter();
+  const nextTicket = previousButton?.disabled ? buyButtons.findLast(button => !button.disabled) : previousButton;
   const nextFocus = !resumeButton.hidden ? resumeButton : !newGameButton.hidden ? newGameButton
-    : previousButton && !previousButton.disabled ? previousButton : byId('counter-title');
-  if (nextFocus === previousButton) previousButton.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    : nextTicket ?? byId('counter-title');
+  if (nextFocus === nextTicket) {
+    const slot = nextTicket === previousButton ? nextTicket : nextTicket.closest('.ticket-group');
+    slot.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
   nextFocus.focus({ preventScroll: true });
 }
 
@@ -510,22 +747,22 @@ async function leaveWorkbench() {
 }
 
 function updateScreen(next) {
+  if (next.id !== state.id) setText('counter-result', '');
   state = next;
   renderCounter();
   if (!activeTicket || !workbench.open || workbench.hasAttribute('data-returning')) return;
   if (state.id !== activeTicket.gameId) {
     returnToCounter();
   } else if (activeTicket.number === null) {
-    if (!confirmButton.disabled && (gameStatus(state) !== 'open' || state.balance < TICKETS[activeTicket.kind].price)) returnToCounter();
+    const { price } = cardForPrint(printFor(activeTicket.kind, activeTicket.print));
+    if (!confirmButton.disabled && (gameStatus(state) !== 'open' || state.balance < price)) returnToCounter();
   } else if (scratchBoard && state.pending?.number === activeTicket.number) {
     scratchBoard.apply(state.pending.marks);
     updateScratchControls();
   } else if (scratchBoard && state.last?.number === activeTicket.number) {
-    showReceipt(state.last);
-  } else if (scratchBoard) {
-    returnToCounter();
+    settleAtCounter(state.last);
   } else {
-    updateReceiptButtons();
+    returnToCounter();
   }
 }
 
@@ -535,10 +772,10 @@ async function takeTicket(print, preview = null) {
   let bought;
   await changeGame(current => {
     if (current.id !== gameId) return current;
-    const next = buyTicket(current, print.kind);
+    const next = buyTicket(current, print.kind, Math.random, print.id);
     if (next === current) return current;
     bought = next.pending.number;
-    return { ...next, pending: { ...next.pending, print: print.id } };
+    return next;
   });
   if (bought && state.id === gameId && state.pending?.number === bought && (!preview || activeTicket === preview)
     && !workbench.hasAttribute('data-returning')) {
@@ -554,7 +791,7 @@ function updateSoundButton() {
 }
 
 for (const button of buyButtons) {
-  button.addEventListener('click', () => openPreview(button));
+  button.addEventListener('click', () => openPreview(printFor(button.dataset.ticket, button.dataset.print), button));
 }
 
 ticketList.addEventListener('keydown', event => {
@@ -607,8 +844,8 @@ resumeButton.addEventListener('click', () => {
   primeSound();
   openTicket();
 });
-repeatButton.addEventListener('click', () => {
-  if (activeTicket) takeTicket(printFor(activeTicket.kind, activeTicket.print));
+walletBook.addEventListener('toggle', () => {
+  if (walletBook.open) renderWalletHistory();
 });
 backButton.addEventListener('click', leaveWorkbench);
 scratchTools.addEventListener('change', updateScratchBrush);
@@ -632,10 +869,12 @@ async function startNewGame() {
   const gameId = state.id;
   await changeGame(current => current.id === gameId
     && (gameStatus(current) === 'won' || gameStatus(current) === 'ended') ? createGame() : current);
-  byId('counter-title').focus();
+  if (state.id !== gameId && state.turns === 0) {
+    ticketList.scrollLeft = 0;
+    buyButtons[0].focus({ preventScroll: true });
+  }
 }
 newGameButton.addEventListener('click', startNewGame);
-restartButton.addEventListener('click', startNewGame);
 workbench.addEventListener('cancel', event => {
   event.preventDefault();
   leaveWorkbench();
@@ -647,7 +886,5 @@ window.addEventListener('storage', event => {
   if (saved) updateScreen(saved);
 });
 
-setText('start-balance', String(START_BALANCE));
-setText('goal-target', format.format(GOAL));
 updateSoundButton();
 renderCounter();

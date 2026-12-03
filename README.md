@@ -1,20 +1,28 @@
 # 网游人生模拟
 
-「巷口刮刮乐」是项目的第一个小游戏。带着 120 个虚拟积分走进彩票店，从柜台挑一张纸票，拿起来看票，再决定买下或放回。余额攒到 400 分就赢，余额低于最便宜的票价时结束本局。
+「巷口刮刮乐」是项目的第一个小游戏。新一局从 100 个虚拟积分开始。拿起一张票可以先看玩法和概率，再决定买下或放回。余额达到 100 万分即达标，买不起最便宜的 5 分票时本局结束。
 
 [打开网页试玩](https://woshimaxfive.github.io/mmo-life-sim/)
 
-柜台有 15 款纸票，按 5、10、20、25、50 分排列，依次各有 2、3、5、2、3 款。同价的纸票一样高。
+柜台有 15 款纸票，按 5、10、20、30、50 分排列，依次各有 2、3、5、2、3 款。同价的纸票一样高。
 
-- 翠鸟小签玩法（5 分）刮一排三格，匹配图案。
-- 青鸟连星玩法（10 分）按横排匹配图案。
-- 巷口对号玩法（20 分）用幸运号对六格号码。
-- 灯笼对号玩法（25 分）用幸运号匹配格内号码。
-- 潮汐寻宝玩法（50 分）累加潮池内宝物的积分。
+| 票价 | 判奖方式 | 初始回本率 | 最高奖 |
+| --- | --- | ---: | ---: |
+| 5 分 | 直刮奖金、顺数接力 | 40.27% | 10 万分 |
+| 10 分 | 对子、直刮奖金、星阵连线 | 35.64%～39.06% | 30 万分 |
+| 20 分 | 对号码、九宫连线、顺数接力、单格倍率 | 35.72%～37.44% | 78 万或 100 万分 |
+| 30 分 | 九宫连线、灯阵加开盏双区 | 36.71%～38.26% | 100 万分 |
+| 50 分 | 整票倍率、单格倍率、对号码 | 34.80%～37.04% | 100 万分 |
 
-点中纸票会把它提到眼前，放回时沿原路回到票架。确认买下才扣分。刮票时可以用鼠标或手指选择「细刮」或「宽刮」，也可以点「刮开一格」逐格揭开。兑奖单会出现在票旁，收票后可以回到原来的票位。余额和账单在左下角，右上角可以开关音效。当前浏览器会保存余额、在手票的票面和刮痕。
+九份奖组的单张奖金和张数直接取自江苏体彩公告，金额以虚拟积分计。买走一张即扣除该奖级的一张，售罄后换下一组。拿票预览可看该款的初始回本率、净赚率和头奖比例，「玩法」中可展开整份奖表。回本率包含刚好回本和净赚。旧局沿用原有余额和目标，已买的旧票按购票时的规则兑奖。[生肖与贺岁票公告](https://api.js-lottery.com/tzgg/tzgg/cms/post-146169.html) · [灵蛇贺岁公告](https://api.js-lottery.com/tzgg/tzgg/cms/post-143351.html) · [20 元地方主题票](https://new.js-lottery.com/tzgg/tzgg/cms/post-144880.html) · [中国风及华夏寻宝公告](https://api.js-lottery.com/tzgg/tzgg/cms/post-147731.html)
 
-手机上可以横滑票架，或点柜台边沿的面额。用键盘时，按 `Tab` 聚焦票面，按左右方向键选票，按 `Home` 或 `End` 跳到第一张或最后一张可买的票。按 `Enter` 拿起来看，按 `Esc` 放回或回柜台。逐格刮完后可以直接按 `Enter` 兑奖。
+点中纸票会把它提到眼前，放回时沿原路回到票架。确认买下才扣分。刮票时可以用鼠标或手指选择「细刮」或「宽刮」，也可以点「刮开一格」逐格揭开。全部刮完会标出中奖格和可兑金额。点「兑奖」直接回柜台，余额上方显示入账和这张票的净结果。左下角「账单」可以逐张回看。当前浏览器会保存购票记录、余额、在手票的票面和刮痕。
+
+每款纸票从票架到手中都保留插画和刮区。对号票、连线票在买下后印出这张票的幸运号或连线奖。配对票用右侧金膜标出每排奖金，刮完后会圈出符合条件的横排。
+
+「满街红」和「潮汐寻宝」刮到倍率时，中奖格会显示底奖、倍率和本格奖金。30 分「纸灯街」分银色灯阵区和金色开盏区，两区奖金一起入账。50 分「江湾拾贝」有五格奖金和一个独立倍率格，兑奖小票按顺序显示奖金小计、整票倍率和到账积分。
+
+手机上可以横滑票架，或点柜台边沿的面额。兑奖回柜台时，如果积分已不够买刚才那档，票架会翻到当前买得起的最高面额。用键盘时，按 `Tab` 聚焦票面，按左右方向键选票，按 `Home` 或 `End` 跳到第一张或最后一张可买的票。按 `Enter` 拿起来看，按 `Esc` 放回或回柜台。逐格刮完后可以直接按 `Enter` 兑奖。
 
 ## 本地运行
 
@@ -39,16 +47,18 @@ node --test
 ## 项目结构
 
 - `index.html` 是游戏入口，包含彩票店页面。
-- `modes/lottery/game.js` 管理购票、中奖规则和存档数据。
+- `modes/lottery/game.js` 管理购票、结算记账和存档数据。
+- `modes/lottery/prize-tables.js` 记录官方奖级数据和各档对应的样本。
+- `modes/lottery/tickets.js` 按奖组出票，生成票面并判奖。
 - `modes/lottery/scratch.js` 处理 Canvas 涂层和鼠标、触摸输入。
 - `modes/lottery/app.js` 把游戏规则、存档和柜台界面接在一起。
 - `modes/lottery/sound.js` 合成纸票、刮膜和兑奖的音效。
 
 ## 素材和许可
 
-试玩版的店员和票面插画使用 ImageGen 为本项目生成。票纸版式和柜台使用 CSS，纸票、刮膜和兑奖声音由 Web Audio 合成。
+试玩版的店员、玩家、店景和票面插画使用 ImageGen 为本项目生成。票纸版式和柜台使用 CSS，纸票、刮膜和兑奖声音由 Web Audio 合成。
 
-- [青围裙店员立绘](modes/lottery/assets/clerk-teal-apron.webp)
+- [店员表情图](modes/lottery/assets/clerk-reactions.webp)、[玩家表情图](modes/lottery/assets/player-reactions.webp)和[巷口店景](modes/lottery/assets/alley-booth.webp)
 - [纸票图集](modes/lottery/assets/ticket-art-atlas.webp)和[补充票面图集](modes/lottery/assets/ticket-art-neighborhood.webp)
 
 项目源码和文档使用 MIT 许可证。[许可证正文](LICENSE)
@@ -112,6 +122,17 @@ Use case: stylized-concept. Asset type: one transparent 2-by-2 sprite atlas for 
 
 ```text
 Use case: stylized-concept. Asset type: an original landscape environmental artwork layer for an illustrated neighborhood game. The attached image is only a style reference for the original game's warm ink lines, cream and muted peacock-teal colors, and clean flat cel shading. Do not include any character or part of the reference image in the output. Paint the back wall of an intimate lane-side Chinese corner-shop booth at the start of evening, looking level and straight through the counter from customer height. Long horizontal composition that remains legible when tightly cropped to just the middle 34 percent of height, keep all important detail between 37 and 63 percent of the image height. On the left, an old deep-green wooden horizontal window frame looking out onto a bit of a residential lane with blue-grey tiled eaves and a couple of warm windows, a diagonal suggestion of dusk on the glass, no intense glare. At the left-center a quiet low-contrast patch across the window for the one foreground character we will composite separately. At the center-right a slightly worn soft beige sage wall with gentle amber light, two believable small original props such as a shallow dark timber pigeonhole with paper bundles and a simple dusty-green metal shade wall lamp at far right. Keep main vertical lines straight and establish a clear cozy warm inside/cool outside contrast. Small perfectly readable environmental details where necessary, controlled detail, focus on material character and lovely warm/cool depth. Colors #27483c green, #a7ae91 sage, dusty amber against cool blue-grey. Delicate etched ink lines and lightly visible paper grain, matte painted finish. The brightest part is a small warm pool on the right wall. No counter or tabletop in foreground, no text, numerals, writing, lottery logos, screens, cards, stickers, labels, flags, people, silhouettes of people or hands. No fisheye, no big vanishing-point tunnel, no neon or cyberpunk. Vintage neighborhood atmosphere, composed as a horizontal 2.4:1 image.
+```
+
+</details>
+
+<details>
+<summary>玩家表情图提示词</summary>
+
+使用内置 ImageGen 生成透明四格表情图，并保留透明背景编码为 WebP。
+
+```text
+Create a single 2-by-2 transparent sprite atlas for the original browser game 巷口刮刮乐 (never render this or any text). Four equal square transparent cells in a square image, exactly aligned, each with the same original attractive adult Chinese man around 27 years old, a warm everyday neighborhood customer. Appealing face with short textured black hair with a subtle left part, straight soft eyebrows, clean-shaven, clear dark eyes. Distinct clothing: a burnt terracotta short windbreaker over a light oat-colored cotton tee with a folded round neck. Draw a head-and-shoulders bust at a subtle three-quarter turn toward the left of the screen, where the counter is. Every rendering has the same warm pen-and-ink line work, clean cel shading, delicate short dry-ink hatching on the jacket, subdued harmonious natural colors of an illustrated Chinese alley at dusk. Matte, crisp, graphically legible game portrait, not a photo. Kind, low-key humor, age and features consistent. Use the SAME scale, silhouette, jaw shape, coat, shoulder placement and steady pose in all four tiles. Full head and shoulders entirely inside each quadrant, clear transparent margin 24px on all sides of every tile. Top-left: attentive neutral half-smile, eyes looking left. Top-right: eyes brighten, clearly pleased genuine toothy smile with raised eyebrows. Bottom-left: slight rueful frown with asymmetrical eyebrows, looks down at the counter. Bottom-right: quietly focused, mouth closed, looks down-left, brow relaxed. Isolated original character. No background of any kind, no opaque backing, no UI, no border, no frame, no hands, no extra objects, no print logos, no text, no visual resemblance to any game's character, no animal ears or meme collage.
 ```
 
 </details>

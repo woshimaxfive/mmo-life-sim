@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#838783">
+  <meta name="theme-color" content="#889087">
   <meta name="description" content="走到街角柜台挑一张纸票，亲手刮开银膜。">
   <title>巷口刮刮乐 · 网游人生模拟</title>
   <link rel="icon" href="data:,">
@@ -11,7 +11,7 @@
   <script type="module" src="./modes/lottery/app.js"></script>
 </head>
 <body>
-  <div class="shop-frame">
+  <div class="shop-frame" id="shop-room" data-mood="welcome">
     <main class="countertop">
       <header class="shop-hud">
         <h1 class="sr-only">巷口刮刮乐</h1>
@@ -22,9 +22,9 @@
         </div>
       </header>
 
-      <div class="shop-room" id="shop-room" data-mood="welcome">
-        <img class="clerk" src="./modes/lottery/assets/clerk-teal-apron.webp"
-          width="1169" height="1346" alt="柜台后穿青色围裙的店员" fetchpriority="high">
+      <div class="shop-room">
+        <span class="clerk" role="img" aria-label="柜台后穿青色围裙的店员"></span>
+        <p class="clerk-line" id="clerk-line" aria-live="polite">挑张票拿起来看看。</p>
       </div>
 
       <noscript><p class="storage-warning">启用 JavaScript 后即可拿票和刮奖。</p></noscript>
@@ -43,22 +43,24 @@
     <footer class="counter-edge">
       <nav class="denomination-nav" id="denomination-nav" aria-label="按面额浏览票架"></nav>
       <aside class="register" aria-label="游戏钱包">
-        <div class="readout"><span>剩余</span> <output id="balance" aria-label="剩余积分">120</output> <span>分</span></div>
-        <p class="goal-readout">本局目标 <b id="goal-target">400</b> 分</p>
+        <p class="counter-result" id="counter-result" role="status" aria-atomic="true"></p>
+        <div class="readout"><span>剩余</span> <output id="balance" aria-label="剩余积分">100</output> <span>分</span></div>
+        <p class="goal-readout">本局目标 <b id="goal-target">100万</b> 分 <span id="goal-percent" class="goal-percent">0.0100%</span></p>
         <details class="wallet-book">
           <summary>账单</summary>
           <div class="wallet-page">
-            <label class="goal-label" for="goal-progress"><span>本局目标</span> <span id="goal-label">120 / 400</span></label>
-            <progress id="goal-progress" max="400" value="120"></progress>
+            <label class="goal-label" for="goal-progress"><span>本局目标</span> <span id="goal-label">100 / 1,000,000</span></label>
+            <progress id="goal-progress" max="1000000" value="100"></progress>
             <dl class="wallet-stats">
               <div><dt>买票花费</dt><dd id="spent">0</dd></div>
               <div><dt>中奖所得</dt><dd id="earned">0</dd></div>
             </dl>
-            <p class="wallet-last" id="last-result">柜台还没有兑奖记录。</p>
+            <p class="wallet-records" id="wallet-records">还没有购票记录。</p>
+            <ol class="wallet-history" id="wallet-history" aria-label="本局逐张购票记录" tabindex="0" hidden></ol>
           </div>
         </details>
       </aside>
-      <p class="clerk-line" id="clerk-line" aria-live="polite">挑张票拿起来看看。</p>
+      <span class="player" role="img" aria-label="柜台前穿陶红色外套的玩家"></span>
     </footer>
   </div>
 
@@ -67,12 +69,7 @@
       <h2 class="sr-only" id="bench-title">手边的彩票</h2>
       <div class="bench-paper">
         <div id="ticket-content"></div>
-        <div class="receipt-paper" id="receipt-paper" role="status" hidden>
-          <p class="receipt-title">兑奖单</p>
-          <p id="receipt-prize"></p>
-          <p id="receipt-note"></p>
-          <span class="receipt-stamp" id="receipt-stamp" aria-hidden="true">已兑</span>
-        </div>
+        <dl class="ticket-odds preview-odds" id="preview-odds" aria-label="按整组张数计算的初始概率" hidden></dl>
       </div>
       <div class="bench-controls">
         <div class="purchase-actions" id="purchase-actions" hidden>
@@ -88,10 +85,6 @@
           <button class="room-button" id="reveal-cell" type="button">刮开一格</button>
           <button class="primary-button" id="settle-ticket" type="button" disabled>兑奖</button>
         </div>
-        <div class="receipt-actions" id="receipt-actions" hidden>
-          <button class="room-button" id="repeat-ticket" type="button">再拿一张</button>
-          <button class="primary-button" id="restart-ticket" type="button" hidden>再玩一局</button>
-        </div>
         <button class="room-button back-button" id="back-to-counter" type="button">回柜台</button>
       </div>
     </div>
@@ -103,11 +96,13 @@
       <form method="dialog"><button class="close-button" aria-label="关闭玩法" autofocus>×</button></form>
     </div>
     <ol class="how-to">
-      <li>带着 <span id="start-balance">120</span> 积分进店。点票先看，挑好再买，每次只买一张。</li>
+      <li>带着 <span id="start-balance">100</span> 积分进店。点票先看，挑好再买，每次只买一张。</li>
       <li>用鼠标或手指拖动刮除银膜。细刮适合单格，宽刮适合扫过整排，也可以点「刮开一格」。</li>
-      <li>全部刮完后点「兑奖」。余额达到 400 就赢，买不起下一张票时本局结束。</li>
+      <li>刮完看票面标出的中奖格，点「兑奖」直接回柜台。每张票的收支都能在账单里查。</li>
+      <li>余额达到 <span id="rules-goal">100万</span> 分就赢，买不起下一张票时本局结束。</li>
     </ol>
     <p class="input-note">小屏可以横滑票架，或点柜台边沿的面额。用 Tab 聚焦票面后，按左右方向键选票，回车拿起。按 Esc 回柜台。</p>
+    <p class="input-note">每款票从对应奖组的剩余票里出票。标出的概率按江苏体彩公告中的初始张数计算。回本率包含刚好回本和净赚。</p>
     <div class="ticket-rules" id="ticket-rules"></div>
     <p class="rules-note" id="save-note">积分仅用于游戏，进度保存在当前浏览器。</p>
   </dialog>

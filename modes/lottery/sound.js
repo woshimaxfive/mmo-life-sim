@@ -83,9 +83,9 @@ export function playSound(effect, strength = 0.35, brush = 'fine') {
     if (now - lastScrape < 0.047) return;
     lastScrape = now;
     const wide = brush === 'wide';
-    const duration = (wide ? 0.066 : 0.046) + strength * 0.03;
-    const frequency = (wide ? 850 : 1250) + strength * 1120;
-    noise(now, duration, frequency, 0.052 + strength * 0.087);
+    const duration = (wide ? 0.078 : 0.034) + strength * 0.027;
+    const frequency = (wide ? 760 : 1740) + strength * (wide ? 720 : 1080);
+    noise(now, duration, frequency, (wide ? 0.057 : 0.043) + strength * 0.068);
   } else if (effect === 'paper') {
     noise(now, 0.16, 930, 0.12);
     tap(now + 0.15, 155, 0.06, 0.075);

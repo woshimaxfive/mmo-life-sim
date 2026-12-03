@@ -16,13 +16,12 @@ function grain(x, y) {
   return ((x * 53 + y * 19) ^ (x * y * 29)) & 63;
 }
 
-function paintFoil(context) {
+function paintFoil(context, stamp = '✦', coating) {
   const foil = context.createLinearGradient(0, 0, width, height);
-  foil.addColorStop(0, '#aaa89d');
-  foil.addColorStop(0.27, '#c4c1b6');
-  foil.addColorStop(0.49, '#e2dfd6');
-  foil.addColorStop(0.68, '#c0beb3');
-  foil.addColorStop(1, '#9e9e93');
+  const colors = coating === 'gold'
+    ? ['#b19b73', '#cab88d', '#e2d2a5', '#ceb992', '#b1a183']
+    : ['#aaa89d', '#c4c1b6', '#e2dfd6', '#c0beb3', '#9e9e93'];
+  [0, 0.27, 0.49, 0.68, 1].forEach((stop, index) => foil.addColorStop(stop, colors[index]));
   context.fillStyle = foil;
   context.fillRect(0, 0, width, height);
 
@@ -41,7 +40,7 @@ function paintFoil(context) {
   context.font = '700 20px Georgia, serif';
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  context.fillText('✦', width / 2, height / 2);
+  context.fillText(stamp, width / 2, height / 2);
   context.fillStyle = '#000';
   context.globalCompositeOperation = 'destination-out';
 }
@@ -76,32 +75,38 @@ export function attachScratchBoard(board, onChange, onStroke) {
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext('2d', { willReadFrequently: true });
-    if (context) paintFoil(context);
+    if (context) paintFoil(context, element.dataset.foilStamp, element.dataset.foil);
     return { index, canvas, context, face: element.querySelector('.cell-face'), points: new Set(), revealed: false };
   });
   let activePointer = null;
   let previous = null;
   let lastDust = -Infinity;
   let brush = 'fine';
+  let strokeDirection = 0;
+  let toolTilt = -15;
 
   function setBrush(next) {
     brush = next;
     board.dataset.brush = next;
   }
 
-  function scatter(point, rect, direction, strength) {
+  function scatter(point, rect, strength) {
     const now = performance.now();
-    if (reducedMotion.matches || now - lastDust < 36) return;
+    const wide = brush === 'wide';
+    if (reducedMotion.matches || now - lastDust < (wide ? 34 : 49)) return;
     lastDust = now;
     const dust = document.createElement('span');
     dust.className = 'foil-dust';
+    dust.dataset.brush = brush;
     dust.setAttribute('aria-hidden', 'true');
     dust.style.left = (point.x - rect.left) + 'px';
     dust.style.top = (point.y - rect.top) + 'px';
     board.append(dust);
+    const travel = strokeDirection * ((wide ? 13 : 6) + 12 * strength);
+    const drop = (wide ? 14 : 8) + 10 * strength;
     const fall = dust.animate(
       [{ transform: 'translate(-2px, -3px)', opacity: 0.9 },
-        { transform: `translate(${direction * (8 + 12 * strength)}px, ${11 + 10 * strength}px) scale(.74)`, opacity: 0 }],
+        { transform: `translate(${travel}px, ${drop}px) scale(.74)`, opacity: 0 }],
       { duration: 235 + strength * 80, easing: 'cubic-bezier(.21,.57,.7,1)' },
     );
     fall.finished.then(() => dust.remove(), () => dust.remove());
@@ -151,7 +156,6 @@ export function attachScratchBoard(board, onChange, onStroke) {
     const changes = new Map();
     let touched;
     let strength = 0.14;
-    let direction = 0;
 
     function dab(x, y) {
       for (const [tile, rect] of bounds) {
@@ -183,7 +187,7 @@ export function attachScratchBoard(board, onChange, onStroke) {
       const dy = next.y - start.y;
       const distance = Math.hypot(dx, dy);
       strength = Math.min(1, Math.max(strength, distance / Math.max(8, next.time - start.time) / 1.4));
-      if (dx) direction = Math.sign(dx);
+      if (Math.abs(dx) >= 1) strokeDirection = Math.sign(dx);
       const count = Math.max(1, Math.ceil(distance / strokeSpacing));
       for (let i = 1; i <= count; i += 1) dab(start.x + dx * i / count, start.y + dy * i / count);
       previous = next;
@@ -196,13 +200,19 @@ export function attachScratchBoard(board, onChange, onStroke) {
     if (toolOnBoard) {
       board.style.setProperty('--tool-x', x + 'px');
       board.style.setProperty('--tool-y', y + 'px');
-      board.style.setProperty('--tool-angle', (-15 + direction * strength * 18) + 'deg');
+      if (!reducedMotion.matches) {
+        const wide = brush === 'wide';
+        const target = -15 + strokeDirection * strength * (wide ? 12 : 25);
+        toolTilt += (target - toolTilt) * 0.45;
+        board.style.setProperty('--tool-angle', toolTilt + 'deg');
+        board.style.setProperty('--tool-press', 0.84 - strength * (wide ? 0.14 : 0.09));
+      }
     }
     board.classList.toggle('is-scraping', toolOnBoard);
 
     if (!changes.size) return;
     onStroke(strength, brush);
-    scatter(touched, rect, direction, strength);
+    scatter(touched, rect, strength);
     for (const index of changes.keys()) {
       const tile = tiles[index];
       if (foilMostlyCleared(tile)) {
@@ -217,6 +227,8 @@ export function attachScratchBoard(board, onChange, onStroke) {
     const pointer = activePointer;
     activePointer = null;
     previous = null;
+    strokeDirection = 0;
+    toolTilt = -15;
     board.classList.remove('is-scraping');
     if (pointer !== null && board.hasPointerCapture(pointer)) board.releasePointerCapture(pointer);
   }
